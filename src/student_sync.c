@@ -1,8 +1,8 @@
 #include "sync.h"
 #include <stdlib.h>
 #include <errno.h>
-#include <limits.h> // ~~ Note this include... Why might we need this? 
-
+#include <limits.h> // ~~ Note this include... Why might we need this? (for UINT_MAX: the maximum value of an unsigned int, which is useful for checking overflow conditions)
+#include <sched.h> /* for sched_yield */
 /*
  * Complete one section at a time. It is fine to leave later functions
  * returning ENOSYS while you work on the spinlock or semaphore.
@@ -25,20 +25,32 @@
 
 int student_spin_init(StudentSpinlock *lock)
 {
-    (void)lock;
-    return ENOSYS;
+    if(lock == NULL){
+        return EINVAL;
+    }
+    atomic_flag_clear(&lock->flag); // just leave the lock unlocked
+    lock->initialized = true;
+    return 0;
 }
 
 int student_spin_lock(StudentSpinlock *lock)
 {
-    (void)lock;
-    return ENOSYS;
+    if (lock == NULL || !lock->initialized){
+        return EINVAL;
+    }
+    while(atomic_flag_test_and_set_explicit(&lock->flag, memory_order_acquire)){
+        sched_yield(); // yield the CPU to other threads while waiting for the lock to be released
+    }
+    return 0;
 }
 
 int student_spin_unlock(StudentSpinlock *lock)
 {
-    (void)lock;
-    return ENOSYS;
+    if (lock == NULL || !lock->initialized){
+        return EINVAL;
+    }
+    atomic_flag_clear_explicit(&lock->flag, memory_order_release);
+    return 0;
 }
 
 /*
