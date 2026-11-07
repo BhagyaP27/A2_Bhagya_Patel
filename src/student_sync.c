@@ -97,8 +97,8 @@ int student_sem_wait(StudentSemaphore *semaphore)
         }
     }
     semaphore->count--;
-    pthread_mutex_unlock(&semaphore->mutex);
-    return 0;
+    return pthread_mutex_unlock(&semaphore->mutex);
+    
 }
 
 int student_sem_post(StudentSemaphore *semaphore)
@@ -147,27 +147,97 @@ int student_sem_destroy(StudentSemaphore *semaphore)
  */
 int work_queue_init(WorkQueue *queue, size_t capacity)
 {
-    (void)queue;
-    (void)capacity;
-    return ENOSYS;
+    if (queue == NULL || capacity == 0 || capacity > UINT_MAX){
+        return EINVAL;
+    }
+    int *items = calloc(capacity, sizeof *items);
+    if (items == NULL){
+        return ENOMEM;
+    }
+    int status = student_sem_init(&queue->slots, (unsigned int)capacity);/* all slots free */
+    if (status != 0) {
+        free(items);
+        return status;
+    }
+    status = student_sem_init(&queue->items_available, 0);/* nothing queued */
+    if (status != 0) {
+        student_sem_destroy(&queue->slots);
+        free(items);
+        return status;
+    }
+    status = student_spin_init(&queue->guard);
+    if (status != 0) {
+        student_sem_destroy(&queue->items_available);
+        student_sem_destroy(&queue->slots);
+        free(items);
+        return status;
+    }
+    queue->items = items;
+    queue->capacity = capacity;
+    queue->head = 0;
+    queue->tail = 0;
+    queue->count = 0;
+    queue->initialized = true;
+    return 0;
+
 }
 
 int work_queue_submit(WorkQueue *queue, int job)
 {
-    (void)queue;
-    (void)job;
-    return ENOSYS;
+    if (queue == NULL || !queue->initialized){
+        return EINVAL;
+    }
+    int status = student_sem_wait(&queue->slots);
+    if (status != 0){
+        return status;
+    }
+    status = student_spin_lock(&queue->guard);
+    if (status != 0){
+        student_sem_post(&queue->slots);
+        return status;
+    }
+    queue->items[queue->tail] = job;
+    queue->tail = (queue->tail + 1) % queue->capacity;
+    queue->count++;
+    student_spin_unlock(&queue->guard);
+    status = student_sem_post(&queue->items_available);
+    if (status != 0){
+        return status;
+    }
+    return 0;
 }
 
 int work_queue_take(WorkQueue *queue, int *job)
 {
-    (void)queue;
-    (void)job;
-    return ENOSYS;
+    if (queue == NULL || job == NULL || !queue->initialized) {
+        return EINVAL;
+    }
+    int status = student_sem_wait(&queue->items_available); 
+    if (status != 0) {
+        return status;
+    }
+    status = student_spin_lock(&queue->guard);              
+    if (status != 0) {
+        student_sem_post(&queue->items_available);          
+        return status;
+    }
+    int value = queue->items[queue->head];  
+    queue->head = (queue->head + 1) % queue->capacity;
+    queue->count--;
+    student_spin_unlock(&queue->guard);
+    *job = value;
+    return student_sem_post(&queue->slots);
 }
 
 int work_queue_destroy(WorkQueue *queue)
 {
-    (void)queue;
-    return ENOSYS;
+    if (queue == NULL || !queue->initialized){
+        return EINVAL;
+    }
+    queue->initialized = false;
+    free(queue->items);
+    queue->items = NULL;
+    int item_status = student_sem_destroy(&queue->items_available);
+    int slot_status = student_sem_destroy(&queue->slots);
+    return item_status != 0 ? item_status : slot_status;
 }
