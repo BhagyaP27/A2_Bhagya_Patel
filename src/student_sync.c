@@ -61,27 +61,82 @@ int student_spin_unlock(StudentSpinlock *lock)
 
 int student_sem_init(StudentSemaphore *semaphore, unsigned int initial_count)
 {
-    (void)semaphore;
-    (void)initial_count;
-    return ENOSYS;
+    if (semaphore == NULL){
+        return EINVAL;
+    }
+    int status = pthread_mutex_init(&semaphore->mutex, NULL);
+    if (status != 0){
+        return status;
+    }
+
+    status = pthread_cond_init(&semaphore->condition, NULL);
+    if(status != 0){
+        pthread_mutex_destroy(&semaphore->mutex);
+        return status;
+    }
+    semaphore->count = initial_count;
+    semaphore->initialized = true;
+    return 0;
 }
 
 int student_sem_wait(StudentSemaphore *semaphore)
 {
-    (void)semaphore;
-    return ENOSYS;
+    if(semaphore == NULL || !semaphore->initialized){
+        return EINVAL;
+    }
+    int status = pthread_mutex_lock(&semaphore->mutex);
+    if (status != 0){
+        return status;
+    }
+
+    while (semaphore->count == 0){
+        status = pthread_cond_wait(&semaphore->condition, &semaphore->mutex);
+        if (status != 0){
+            pthread_mutex_unlock(&semaphore->mutex);
+            return status;
+        }
+    }
+    semaphore->count--;
+    pthread_mutex_unlock(&semaphore->mutex);
+    return 0;
 }
 
 int student_sem_post(StudentSemaphore *semaphore)
 {
-    (void)semaphore;
-    return ENOSYS;
+    if(semaphore == NULL || !semaphore->initialized){
+        return EINVAL;
+    }
+    int status = pthread_mutex_lock(&semaphore->mutex);
+    if (status != 0){
+        return status;
+    }
+
+    if (semaphore->count == UINT_MAX){
+        pthread_mutex_lock(&semaphore->mutex);
+        return EOVERFLOW;
+    }
+    semaphore->count++;
+    status = pthread_cond_signal(&semaphore->condition);
+    int unlock_status = pthread_mutex_unlock(&semaphore->mutex);
+    return status != 0 ? status : unlock_status;
+
 }
 
 int student_sem_destroy(StudentSemaphore *semaphore)
 {
-    (void)semaphore;
-    return ENOSYS;
+    if (semaphore == NULL || !semaphore->initialized) {
+        return EINVAL;
+    }
+    int cond_status = pthread_cond_destroy(&semaphore->condition);
+    int mutex_status = pthread_mutex_destroy(&semaphore->mutex);
+    if (cond_status != 0) {
+        return cond_status;
+    }
+    if (mutex_status != 0) {
+        return mutex_status;
+    }
+    semaphore->initialized = false;
+    return 0;
 }
 
 /*
