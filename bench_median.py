@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Collect the Part 2-A data: run ./sync_benchmark RUNS times per configuration,
 check correctness each time, and print the median elapsed_ms plus system info.
-
-Usage (from the directory containing ./sync_benchmark):
-    python3 bench_median.py # 5 runs per configuration (the handout's minimum)
-    python3 bench_median.py --runs 9 # more runs = steadier median
+python3 bench_median.py # 5 runs per configuration (the handout's minimum)
+python3 bench_median.py --runs 9 # more runs = steadier median
 """
 import argparse, platform, statistics, subprocess, os
 
